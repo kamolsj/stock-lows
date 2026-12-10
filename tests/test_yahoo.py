@@ -38,3 +38,13 @@ def test_price_times_use_bar_end(monkeypatch):
     monkeypatch.setattr(yahoo, "_minute_bars", lambda syms: frame)
     got = yahoo.fetch_price_times()
     assert got == {"XNYS": "2026-12-09T21:00:00+00:00", "XTSE": "2026-12-09T20:59:00+00:00"}
+
+
+def test_price_time_never_in_the_future(monkeypatch):
+    import pandas as pd
+    from stocklows import yahoo
+    idx = pd.DatetimeIndex([pd.Timestamp("2026-12-10 09:45", tz="America/New_York")])
+    frame = {"SPY": pd.DataFrame({"Close": [1.0]}, index=idx), "XIU.TO": pd.DataFrame({"Close": [1.0]}, index=idx)}
+    monkeypatch.setattr(yahoo, "_minute_bars", lambda syms: frame)
+    got = yahoo.fetch_price_times(now=pd.Timestamp("2026-12-10 14:45:20", tz="UTC"))   # bar still forming
+    assert got["XNYS"] == "2026-12-10T14:45:20+00:00"

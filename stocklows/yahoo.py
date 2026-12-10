@@ -122,8 +122,10 @@ def _minute_bars(symbols: list[str]) -> dict[str, pd.DataFrame]:
     return out
 
 
-def fetch_price_times() -> dict[str, str | None]:
-    """When the prices are from, per exchange: the end of the last 1-minute bar (UTC ISO)."""
+def fetch_price_times(now: pd.Timestamp | None = None) -> dict[str, str | None]:
+    """When the prices are from, per exchange: the end of the last 1-minute bar (UTC ISO),
+    or the time of asking if that bar is still forming."""
+    now = now if now is not None else pd.Timestamp.now(tz="UTC")
     bars = _minute_bars(list(PRICE_REFS.values()))
     got: dict[str, str | None] = {}
     for ex, sym in PRICE_REFS.items():
@@ -132,8 +134,8 @@ def fetch_price_times() -> dict[str, str | None]:
         if df is None or df.empty:
             got[ex] = None
             continue
-        end = df.index[-1] + pd.Timedelta(minutes=1)
-        got[ex] = end.tz_convert("UTC").isoformat()
+        end = min(df.index[-1] + pd.Timedelta(minutes=1), now)
+        got[ex] = end.tz_convert("UTC").floor("s").isoformat()
     return got
 
 
