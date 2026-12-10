@@ -6,8 +6,10 @@ that low, with charts and quality signals (P/E, Piotroski F-Score, Altman Z-Scor
 debt, free cash flow, dividend, and a "sector down too?" check).
 
 - Prices are free Yahoo Finance data, about 15 minutes delayed.
-- The page updates about every 15 minutes while markets are open (GitHub's timer can run late,
-  so sometimes 20–40 minutes).
+- The page updates every 15 minutes while markets are open (9:45 AM to 4:15 PM ET). One GitHub
+  run starts at 9:30 AM ET and stays up all day, so updates don't depend on GitHub's timer.
+- The top of the page shows the time of the prices (for example "Prices as of 2:30 PM ET · 12 min
+  ago") and turns orange, then red, if the prices get old.
 - Penny stocks are left out: price ≥ $2, market cap ≥ $300M, and ≥ $1M traded per day on average.
 - For research only, not investment advice. A few listed stocks may not be offered on
   Wealthsimple, so confirm in the app.
@@ -18,11 +20,11 @@ debt, free cash flow, dividend, and a "sector down too?" check).
 GitHub Actions (free)                                 GitHub Pages (free)
   Saturday  : build stock list (NASDAQ + TMX)          gh-pages branch
   Weeknights: 20y price history, charts, fundamentals  ─► index.html + data/*.json ─► your phone
-  Every 15m : today's prices → who hit a low          ─┘
+  Trading day: one run, scans every 15 min → lows    ─┘
 ```
 
 The page always shows when its prices are from. If an update fails, it keeps the last good data
-and shows a red **"Data is stale since …"** banner, so old data never passes for current.
+and shows a red banner saying how old the prices are, so old data never passes for current.
 
 ## One-time setup (about 15 minutes)
 

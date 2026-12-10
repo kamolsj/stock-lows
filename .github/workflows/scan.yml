@@ -1,14 +1,12 @@
 name: scan
 
-# One workflow, three schedules (times are UTC):
-#  - intraday: every 15 min, 13:00-21:45 UTC Mon-Fri (covers 9:30-16:00 ET in both EST and EDT;
-#              the scanner exits early when neither NYSE nor TSX is open)
+# Two schedules (times are UTC). The every-15-minute price scans during the trading day
+# live in day.yml (one long run per day).
 #  - nightly:  22:30 UTC Mon-Fri -> update history, stats, charts, fundamentals
 #  - weekly:   10:00 UTC Saturday -> rebuild the stock list, then nightly
 # The site and its data live on the gh-pages branch, kept to a single commit.
 on:
   schedule:
-    - cron: "*/15 13-21 * * 1-5"
     - cron: "30 22 * * 1-5"
     - cron: "0 10 * * 6"
   workflow_dispatch:
@@ -38,8 +36,7 @@ jobs:
           case "${{ github.event.schedule }}" in
             "30 22 * * 1-5") m=nightly ;;
             "0 10 * * 6")    m=weekly ;;
-            "")              m="${{ inputs.mode }}" ;;
-            *)               m=intraday ;;
+            *)               m="${{ inputs.mode }}" ;;
           esac
           echo "mode=$m" >> "$GITHUB_OUTPUT"
 
@@ -96,18 +93,14 @@ jobs:
         run: python -m stocklows --state state --out pages/data intraday
 
       - name: Publish to gh-pages
-        run: |
-          cp site/index.html site/app.js site/style.css site/manifest.webmanifest site/icon-*.png pages/
-          touch pages/.nojekyll
-          cd pages
-          git config user.name "stock-lows-bot"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          if git rev-parse HEAD >/dev/null 2>&1; then git commit -q --amend -m "site data"; else git commit -q -m "site data"; fi
-          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" HEAD:gh-pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash tools/publish_pages.sh pages
 
       - name: Keep the schedule alive (GitHub pauses schedules after 60 idle days)
         if: always() && steps.mode.outputs.mode == 'nightly'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/scan.yml/enable"
+        run: |
+          gh api -X PUT "repos/${{ github.repository }}/actions/workflows/scan.yml/enable"
+          gh api -X PUT "repos/${{ github.repository }}/actions/workflows/day.yml/enable"

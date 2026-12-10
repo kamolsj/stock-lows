@@ -1,0 +1,63 @@
+name: day
+
+# One run per trading day that stays up from the open to the close, scanning prices every
+# 15 minutes (9:45 ... 16:15 ET) and publishing each scan to the site.
+# Start times are UTC: 13:30 = 9:30 ET in summer, 14:30 = 9:30 ET in winter (a run that starts
+# early waits for the open). 15:30 and 17:30 are backups in case GitHub drops a start; a backup
+# that finds today's run still going waits its turn, then sees the day is done and exits.
+# A run hands off to a fresh one before GitHub's 6-hour job limit.
+on:
+  schedule:
+    - cron: "30 13 * * 1-5"
+    - cron: "30 14 * * 1-5"
+    - cron: "30 15 * * 1-5"
+    - cron: "30 17 * * 1-5"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: day
+  cancel-in-progress: false
+
+jobs:
+  day:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        run: pip install .
+
+      - name: Restore scanner state (built by the nightly run)
+        uses: actions/cache/restore@v4
+        with:
+          path: state
+          key: state-${{ github.run_id }}
+          restore-keys: state-
+
+      - name: Check out gh-pages (site + data)
+        run: git clone --depth 1 --branch gh-pages "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" pages
+
+      - name: Scan every 15 minutes until the close
+        id: loop
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -m stocklows --state state --out pages/data day \
+            --publish-cmd "bash tools/publish_pages.sh pages" | tee loop.log
+          echo "result=$(grep '^RESULT=' loop.log | tail -1 | cut -d= -f2)" >> "$GITHUB_OUTPUT"
+
+      - name: Hand off to a fresh run (job time limit)
+        if: steps.loop.outputs.result == 'handoff'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/actions/workflows/day.yml/dispatches" -f ref=main
