@@ -63,6 +63,8 @@ def test_full_pipeline(tmp_path):
     assert st["ok"] is True, st
     l1 = json.loads((out / "lows-1Y.json").read_text())
     assert [r["symbol"] for r in l1["new_low"]] == ["NEWL"]
+    assert json.loads((state / "stats.json").read_text())["avg_volume"]["NEWL"] == 1e6
+    assert l1["new_low"][0]["avg_volume"] == 1e6 and l1["new_low"][0]["volume"] == 1e6
     assert {r["symbol"] for r in l1["near_low"]} == {"NEAR", "RY.TO"}
     ry = next(r for r in l1["near_low"] if r["symbol"] == "RY.TO")
     assert ry["currency"] == "CAD" and ry["pe"] == 12.0

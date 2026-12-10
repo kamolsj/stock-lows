@@ -116,3 +116,23 @@ def test_split_before_stats_built_is_fine():
     df.loc[pd.Timestamp("2026-11-12"), "Splits"] = 2.0
     quotes, _ = select_today({"SPLT": df}, uni, {"XNYS": MON, "XTSE": MON}, stats_built=date(2026, 11, 13))
     assert set(quotes) == {"SPLT"}
+
+
+def test_row_has_volume_fields():
+    uni = [stock("AAA")]
+    b = bar(MON, 49, 50)
+    b["Volume"] = 1.5e6
+    quotes, _ = select_today({"AAA": b}, uni, {"XNYS": MON, "XTSE": MON})
+    lists = build_lists("1Y", uni, {"AAA": {"1Y": stat()}}, quotes, {}, avg_volume={"AAA": 2e6})
+    r = lists["new_low"][0]
+    assert r["volume"] == 1.5e6 and r["avg_volume"] == 2e6
+    assert "volume" in ROW_KEYS and "avg_volume" in ROW_KEYS
+
+
+def test_missing_avg_volume_is_null():
+    uni = [stock("AAA")]
+    b = bar(MON, 49, 50)
+    b["Volume"] = float("nan")
+    quotes, _ = select_today({"AAA": b}, uni, {"XNYS": MON, "XTSE": MON})
+    r = build_lists("1Y", uni, {"AAA": {"1Y": stat()}}, quotes, {})["new_low"][0]
+    assert r["avg_volume"] is None and r["volume"] is None

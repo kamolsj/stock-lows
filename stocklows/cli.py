@@ -30,6 +30,7 @@ EXCHANGES = ("XNYS", "XTSE")
 FUND_MAX_AGE = timedelta(days=7)
 MAX_UNIVERSE_SHRINK = 0.20
 DAILY_POINTS = 400
+AVG_VOLUME_DAYS = 30   # "average volume" = mean shares/day over the last 30 sessions
 
 
 def _read(path: Path, default):
@@ -86,6 +87,7 @@ def run_nightly(state: Path, out: Path, today: date, downloader=yahoo.download_d
     save_universe(universe, state / "universe.json")
 
     stats_out: dict[str, dict] = {}
+    avg_vol: dict[str, float] = {}
     detail_set: list[str] = []
     detail_dir = out / "detail"
     detail_dir.mkdir(parents=True, exist_ok=True)
@@ -104,6 +106,9 @@ def run_nightly(state: Path, out: Path, today: date, downloader=yahoo.download_d
         if not st:
             continue
         stats_out[s.symbol] = {p: v.to_dict() for p, v in st.items()}
+        vol = h["Volume"].tail(AVG_VOLUME_DAYS).dropna() if "Volume" in h else pd.Series(dtype=float)
+        if len(vol):
+            avg_vol[s.symbol] = float(round(vol.mean()))
         last = float(h["Close"].iloc[-1])
         if any(last <= v.prior_low * (1 + DETAIL_WITHIN_PCT) for v in st.values()):
             detail_set.append(s.symbol)
@@ -113,7 +118,8 @@ def run_nightly(state: Path, out: Path, today: date, downloader=yahoo.download_d
     for f in detail_dir.glob("*.json"):
         if f.name not in keep:
             f.unlink()
-    write_json(state / "stats.json", {"built": today.isoformat(), "stats": stats_out})
+    write_json(state / "stats.json", {"built": today.isoformat(), "stats": stats_out,
+                                       "avg_volume": avg_vol})
     write_json(state / "detail_set.json", detail_set)
     log.info("nightly: %d liquid stocks, %d with stats, %d detail files, %d skipped (history not updated)",
              len(universe), len(stats_out), len(detail_set), lagging)
@@ -190,7 +196,8 @@ def run_intraday(state: Path, out: Path, now: datetime, downloader=yahoo.downloa
         write_status(out, now, markets, ok=False, message=f"price download failed: {e}")
         return False
     quotes, expected = select_today(bars, universe, sessions, stats_built=built)
-    lists = {p: build_lists(p, universe, stats, quotes, fundamentals) for p in PERIODS}
+    avg_vol = stats_doc.get("avg_volume", {})
+    lists = {p: build_lists(p, universe, stats, quotes, fundamentals, avg_vol) for p in PERIODS}
     errs = sanity_check(quotes, expected, lists)
     if errs:
         log.error("sanity check failed: %s", errs)

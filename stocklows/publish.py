@@ -19,9 +19,10 @@ KPI_KEYS = ("pe", "fwd_pe", "f_score", "f_tests", "z_score", "z_zone", "rev_grow
             "debt_to_equity", "fcf", "fcf_yield", "div_yield", "quality")
 ROW_KEYS = ("symbol", "name", "exchange", "currency", "price", "day_low", "period_low",
             "period_low_date", "pct_from_low", "pct_off_high", "market_cap", "sector", "spark",
+            "volume", "avg_volume",
             *KPI_KEYS, "sector_check")
 
-Quote = dict  # {"date": date, "low": float, "price": float}
+Quote = dict  # {"date": date, "low": float, "price": float, "volume": float | None}
 
 
 def select_today(bars: dict[str, pd.DataFrame], universe: list[Stock],
@@ -51,7 +52,9 @@ def select_today(bars: dict[str, pd.DataFrame], universe: list[Stock],
         last = df.iloc[-1]
         if df.index[-1].date() != sess or pd.isna(last["Low"]) or pd.isna(last["Close"]):
             continue
-        quotes[s.symbol] = {"date": sess, "low": float(last["Low"]), "price": float(last["Close"])}
+        vol = last["Volume"] if "Volume" in df else None
+        quotes[s.symbol] = {"date": sess, "low": float(last["Low"]), "price": float(last["Close"]),
+                            "volume": None if vol is None or pd.isna(vol) else float(vol)}
     return quotes, expected
 
 
@@ -74,7 +77,9 @@ def _country(s: Stock) -> str:
 
 
 def build_lists(period: str, universe: list[Stock], stats: dict[str, dict[str, PeriodStat]],
-                quotes: dict[str, Quote], fundamentals: dict[str, dict]) -> dict:
+                quotes: dict[str, Quote], fundamentals: dict[str, dict],
+                avg_volume: dict[str, float] | None = None) -> dict:
+    avg_volume = avg_volume or {}
     # Sector peers: % change over the period for every stock with stats.
     peers: dict[tuple[str, str], dict[str, float]] = defaultdict(dict)
     for s in universe:
@@ -107,6 +112,7 @@ def build_lists(period: str, universe: list[Stock], stats: dict[str, dict[str, P
             "pct_off_high": round(pct_off_high(q["price"], max(st.period_high, q["price"])), 5),
             "market_cap": k.get("market_cap") or s.market_cap, "sector": s.sector,
             "spark": [*st.spark, round(q["price"], 4)],
+            "volume": q.get("volume"), "avg_volume": avg_volume.get(s.symbol),
             **{key: k.get(key) for key in KPI_KEYS},
             "sector_check": sector_check(stock_pct, [v for sym, v in group.items() if sym != s.symbol]),
         }
