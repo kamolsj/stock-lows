@@ -4,7 +4,9 @@
 
   const PERIODS = ["1Y", "5Y", "10Y", "20Y"];
   const PERIOD_NAME = { "1Y": "1-year", "5Y": "5-year", "10Y": "10-year", "20Y": "20-year" };
-  const STALE_MIN = 60;
+  const STALE_MIN = 60;   // red banner when prices are older than this during market hours
+  const WARN_MIN = 30;    // orange header from here
+  const ACTIVE_N = 10;
   const AUTO_REFRESH_MS = 5 * 60 * 1000;
   const QUALITY_ORDER = { Strong: 0, Mixed: 1, Weak: 2, Unknown: 3 };
   const QUALITY_RULE =
@@ -46,6 +48,20 @@
   const fmtTimeET = (iso) => new Date(iso).toLocaleString("en-US", {
     timeZone: "America/New_York", hour: "numeric", minute: "2-digit", weekday: "short",
   });
+  const etDay = (ms) => new Date(ms).toLocaleDateString("en-US", { timeZone: "America/New_York" });
+  // "2:30 PM" today, "Fri 4:00 PM" on another day
+  const fmtClockET = (iso) => new Date(iso).toLocaleString("en-US", Object.assign(
+    { timeZone: "America/New_York", hour: "numeric", minute: "2-digit" },
+    etDay(Date.parse(iso)) === etDay(Date.now()) ? {} : { weekday: "short" }));
+  const fmtAge = (min) => {
+    if (min < 1) return "less than 1 min";
+    if (min < 60) return `${Math.floor(min)} min`;
+    if (min < 1440) return `${Math.floor(min / 60)} h ${Math.floor(min % 60)} min`;
+    const d = Math.floor(min / 1440);
+    return `${d} day${d === 1 ? "" : "s"}`;
+  };
+  const fmtVol = (v) => v == null ? "—" : v >= 1e9 ? `${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M`
+    : v >= 1e3 ? `${Math.round(v / 1e3)}K` : String(Math.round(v));
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   // ---------- data
@@ -98,18 +114,40 @@
       timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "numeric", hourCycle: "h23",
     }).formatToParts(new Date()).map((p) => [p.type, p.value]));
     const mins = Number(parts.hour) * 60 + Number(parts.minute);
-    return !["Sat", "Sun"].includes(parts.weekday) && mins >= 9 * 60 + 45 && mins <= 16 * 60 + 15;
+    // The first scan lands a little after 9:45, so only judge freshness from 10:00.
+    return !["Sat", "Sun"].includes(parts.weekday) && mins >= 10 * 60 && mins <= 16 * 60 + 15;
+  }
+
+  // When the prices on screen are from: the time of the last trade the scanner saw. While markets
+  // are open, the older of the open exchanges; otherwise the latest. Falls back to the scan time.
+  function priceTime() {
+    const st = state.status || {};
+    const list = state.lists[state.period] || {};
+    const pa = st.prices_as_of || list.prices_as_of || {};
+    const open = ["XNYS", "XTSE"].filter((ex) => st.markets?.[ex] && pa[ex]);
+    const pool = (open.length ? open : ["XNYS", "XTSE"]).map((ex) => pa[ex]).filter(Boolean).map(Date.parse);
+    if (pool.length) return { at: open.length ? Math.min(...pool) : Math.max(...pool), exact: true };
+    const scan = st.last_success || list.as_of;
+    return scan ? { at: Date.parse(scan), exact: false } : null;
   }
 
   // ---------- rendering
   function renderStatus() {
     const st = state.status;
     const banner = $("#banner");
-    const list = state.lists[state.period];
-    const asOf = list?.as_of;
-    $("#asof").textContent = asOf
-      ? `Prices as of ${fmtTimeET(asOf)} ET · 15-min delayed`
-      : "No scan has finished yet.";
+    const asof = $("#asof");
+    const pt = priceTime();
+    const ageMin = pt ? Math.max(0, (Date.now() - pt.at) / 60000) : Infinity;
+    const anyOpen = !!(st?.markets && (st.markets.XNYS || st.markets.XTSE));
+    const inHours = marketHoursNow();
+    const when = pt ? fmtClockET(new Date(pt.at).toISOString()) : "";
+    asof.className = "asof";
+    if (!pt) asof.textContent = "No scan has finished yet.";
+    else if (!anyOpen && !inHours) asof.textContent = `Markets closed · prices from ${when} ET`;
+    else {
+      asof.textContent = `${pt.exact ? "Prices as of" : "Updated"} ${when} ET · ${fmtAge(ageMin)} ago`;
+      if (inHours && ageMin > WARN_MIN && ageMin <= STALE_MIN) asof.classList.add("age-warn");
+    }
     banner.hidden = true;
     banner.className = "banner";
     if (!st) {
@@ -117,20 +155,44 @@
       banner.textContent = "Couldn't load the latest data. Pull to refresh or try again in a minute.";
       return;
     }
-    const anyOpen = st.markets && (st.markets.XNYS || st.markets.XTSE);
-    const ageMin = st.last_success ? (Date.now() - Date.parse(st.last_success)) / 60000 : Infinity;
-    const statusAgeMin = st.as_of ? (Date.now() - Date.parse(st.as_of)) / 60000 : Infinity;
-    const updaterStopped = marketHoursNow() && statusAgeMin > STALE_MIN;
-    if (!st.ok || (anyOpen && ageMin > STALE_MIN) || updaterStopped) {
+    if (pt && inHours && ageMin > STALE_MIN) {
       banner.hidden = false;
-      banner.textContent = st.last_success
-        ? `Data is stale since ${fmtTimeET(st.last_success)} ET. The latest update didn't complete; showing the last good scan.`
-        : "Data is stale: no successful scan yet.";
-    } else if (!anyOpen) {
+      banner.textContent = `Prices are ${fmtAge(ageMin)} old (from ${when} ET). Updates are running late; ` +
+        "showing the last good scan.";
+    } else if (!st.ok) {
       banner.hidden = false;
-      banner.classList.add("info");
-      banner.textContent = "Markets are closed. Showing the most recent trading day.";
+      banner.textContent = `The latest update didn't complete; showing prices from ${when || "the last good scan"} ET.`;
+    } else if (!pt) {
+      banner.hidden = false;
+      banner.textContent = "No successful scan yet.";
     }
+  }
+
+  function renderActive(data) {
+    const f = state.filters;
+    const rows = [...data.new_low.map((r) => [r, true]), ...data.near_low.map((r) => [r, false])]
+      .filter(([r]) => r.avg_volume != null &&
+        (f.exchange === "all" || (f.exchange === "tsx" ? r.exchange === "TSX" : r.exchange !== "TSX")))
+      .sort(([a], [b]) => b.avg_volume - a.avg_volume || (a.symbol < b.symbol ? -1 : 1))
+      .slice(0, ACTIVE_N);
+    $("#s-active").hidden = rows.length === 0;
+    const el = $("#l-active");
+    el.replaceChildren();
+    rows.forEach(([r, isNew], i) => {
+      const li = document.createElement("li");
+      li.dataset.avg = r.avg_volume;
+      li.innerHTML = `
+        <button type="button" class="act" aria-label="${esc(r.symbol)} details">
+          <span class="rank">${i + 1}</span>
+          <span class="act-main">
+            <span><span class="sym">${esc(r.symbol.replace(/\.TO$/, ""))}</span><span class="ex">${esc(r.exchange)}</span></span>
+            <span class="act-st ${isNew ? "is-new" : ""}">${isNew ? "New low" : `${fmtPct(r.pct_from_low)} above low`}</span>
+          </span>
+          <span class="act-vol"><span class="v">${fmtVol(r.avg_volume)}/day</span><span class="muted">Today ${fmtVol(r.volume)}</span></span>
+        </button>`;
+      li.querySelector("button").addEventListener("click", () => openSheet(r));
+      el.append(li);
+    });
   }
 
   function card(r) {
@@ -215,6 +277,7 @@
     renderStatus();
     const data = state.lists[state.period] || { new_low: [], near_low: [] };
     const pn = PERIOD_NAME[state.period];
+    renderActive(data);
     renderList($("#l-new"), $("#c-new"), applyFilters(data.new_low), data.new_low.length,
       `No stocks hit a new ${pn} low today.`);
     renderList($("#l-near"), $("#c-near"), applyFilters(data.near_low), data.near_low.length,
@@ -340,6 +403,7 @@
   }, { passive: true });
 
   setInterval(() => { if (document.visibilityState === "visible") load(); }, AUTO_REFRESH_MS);
+  setInterval(() => { if (document.visibilityState === "visible") renderStatus(); }, 60 * 1000);   // tick the age
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") load(); });
   let lastW = window.innerWidth;
   window.addEventListener("resize", () => { if (window.innerWidth !== lastW) { lastW = window.innerWidth; render(); } });

@@ -69,6 +69,7 @@ button, select { font: inherit; color: inherit; }
 .top-row { display: flex; align-items: center; justify-content: space-between; }
 h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
 .asof { margin: 2px 0 0; font-size: 13px; color: var(--text-2); }
+.asof.age-warn { color: var(--warn); font-weight: 600; }
 .icon-btn {
   min-width: 44px; min-height: 44px; border-radius: 50%; border: 0; background: transparent;
   display: grid; place-items: center; cursor: pointer; color: var(--text-2);
@@ -131,6 +132,24 @@ h2 { font-size: 17px; margin: 0 0 2px; }
 .spark { display: block; width: 100%; max-width: 100%; height: 36px; margin: 8px 0 6px; }
 .list > li, .card, .chart, .sheet-inner > * { min-width: 0; }
 canvas { max-width: 100%; }
+.active {
+  list-style: none; margin: 8px 0 0; padding: 0; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface); overflow: hidden;
+}
+.active li + li { border-top: 1px solid var(--border); }
+.act {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 52px; padding: 8px 14px;
+  border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer;
+}
+.act:active { background: var(--surface-2); }
+.act:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.rank { width: 18px; flex: 0 0 auto; color: var(--muted); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.act-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.act-main .sym { font-size: 16px; }
+.act-st { font-size: 12px; color: var(--text-2); }
+.act-st.is-new { color: var(--low-line); font-weight: 600; }
+.act-vol { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.act-vol .v { font-size: 14px; font-weight: 600; }
 .tags { display: flex; flex-wrap: wrap; gap: 6px; }
 .tag { font-size: 12px; padding: 3px 8px; border-radius: 8px; background: var(--neutral-bg); color: var(--text-2); white-space: nowrap; }
 .q-Strong { background: var(--good-bg); color: var(--good); font-weight: 700; }

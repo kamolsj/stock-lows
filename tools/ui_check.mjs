@@ -24,15 +24,19 @@ function row(sym, ex, price, low, extra = {}) {
     pct_from_low: price / Math.min(low, price) - 1, pct_off_high: -0.38, market_cap: 4.2e10, sector: "Industrials",
     spark: [...spark, price], pe: 14.2, fwd_pe: 12.1, f_score: 7, f_tests: 9, z_score: 3.4, z_zone: "safe",
     rev_growth: 0.04, eps_growth: -0.08, debt_to_equity: 0.6, fcf: 2.1e9, fcf_yield: 0.05, div_yield: 0.031,
-    quality: "Strong", sector_check: { stock_pct: -0.3, sector_median_pct: -0.18, verdict: "sector" }, ...extra };
+    quality: "Strong", sector_check: { stock_pct: -0.3, sector_median_pct: -0.18, verdict: "sector" },
+    avg_volume: Math.round(price * 1e5), volume: Math.round(price * 4e4), ...extra };
 }
+const PRICES_AT = iso(now - 12 * 60e3);
+const EXTRA_NEAR = ["F1", "F2", "F3", "F4", "F5", "F6"].map((s, i) => row(s, "NYSE", 20 + i, 19.5 + i));
 const FIX = {
-  "status.json": { as_of: iso(now), last_success: iso(now), markets: { XNYS: true, XTSE: true }, ok: true, message: "" },
+  "status.json": { as_of: iso(now), last_success: iso(now), markets: { XNYS: true, XTSE: true }, ok: true, message: "",
+    prices_as_of: { XNYS: PRICES_AT, XTSE: PRICES_AT } },
   "lows-1Y.json": { period: "1Y", as_of: iso(now), new_low: [
       row("ACME", "NYSE", 41.2, 40.8), row("RY.TO", "TSX", 288.4, 286.1, { quality: "Mixed", f_score: 5, z_score: null, z_zone: null, sector: "Financial Services" }),
       row("ZZZ", "NASDAQ", 3.1, 3.0, { quality: "Weak", pe: -2, f_score: 2, z_zone: "distress", z_score: 1.1, sector_check: { stock_pct: -0.6, sector_median_pct: 0.04, verdict: "stock" } })],
     near_low: [row("BBB", "NYSE", 101.5, 99.0), row("CCC.TO", "TSX", 12.3, 12.0, { quality: null, pe: null, f_score: null }),
-      row("DDD", "NASDAQ", 55.0, 53.0), row("EEE", "NYSE American", 9.9, 9.6)] },
+      row("DDD", "NASDAQ", 55.0, 53.0), row("EEE", "NYSE American", 9.9, 9.6, { avg_volume: null }), ...EXTRA_NEAR] },
   "lows-5Y.json": { period: "5Y", as_of: iso(now), new_low: [row("ACME", "NYSE", 41.2, 40.8)], near_low: [] },
   "lows-10Y.json": { period: "10Y", as_of: iso(now), new_low: [], near_low: [] },
   "lows-20Y.json": { period: "20Y", as_of: iso(now), new_low: [], near_low: [] },
@@ -86,6 +90,21 @@ for (const [label, dev] of [["iphone13", devices["iPhone 13"]], ["pixel7", devic
     check(overflow <= 0, `${tag}: no horizontal overflow (${overflow}px)`);
     await page.screenshot({ path: join(OUT, `${tag}-list.png`), fullPage: true });
 
+    check(/Prices as of .* ET · \d+ min ago/.test(await page.textContent("#asof")) || REAL,
+      `${tag}: header shows price time and age (${await page.textContent("#asof")})`);
+    if (!REAL) {
+      const ma = await page.$$eval("#l-active li", (els) => els.map((e) => Number(e.dataset.avg)));
+      check(ma.length === 10 && ma.every((v, i) => i === 0 || ma[i - 1] >= v),
+        `${tag}: most active shows top 10 by average volume (${ma.length})`);
+      await page.selectOption("#f-exchange", "tsx");
+      const tsx = await page.$$eval("#l-active .ex", (els) => els.map((e) => e.textContent));
+      check(tsx.length === 2 && tsx.every((x) => x === "TSX"), `${tag}: most active follows the exchange filter (${tsx})`);
+      await page.selectOption("#f-exchange", "all");
+      await page.locator("#l-active li button").first().click();
+      await page.waitForTimeout(300);
+      check(await page.$eval("#sheet", (d) => d.open), `${tag}: tapping a most-active row opens the details`);
+      await page.click("#s-close");
+    }
     if (!REAL) {
       const c1 = await page.textContent("#c-new");
       await page.click('.seg button[data-period="5Y"]');
@@ -116,6 +135,39 @@ for (const [label, dev] of [["iphone13", devices["iPhone 13"]], ["pixel7", devic
   }
 }
 
+// price age colours during market hours (Mon 11:00 ET)
+for (const [mins, expectWarn, expectBanner] of [[45, true, false], [135, false, true]]) {
+  const ctx = await browser.newContext({ ...devices["iPhone 13"] });
+  const page = await ctx.newPage();
+  const at = Date.parse("2026-11-16T16:00:00Z");
+  await page.clock.setFixedTime(new Date(at));
+  const pt = iso(at - mins * 60e3);
+  await routeSite(page, { as_of: iso(at - 60e3), last_success: iso(at - 60e3), markets: { XNYS: true, XTSE: true },
+    ok: true, message: "", prices_as_of: { XNYS: pt, XTSE: pt } });
+  await page.goto("http://site.local/index.html");
+  await page.waitForSelector(".card");
+  const warn = await page.$eval("#asof", (e) => e.classList.contains("age-warn"));
+  const banner = await page.$eval("#banner", (e) => e.hidden ? "" : e.textContent);
+  check(warn === expectWarn, `${mins}-min-old prices: header orange = ${warn}`);
+  check(expectBanner ? banner.includes("2 h 15 min old") : banner === "", `${mins}-min-old prices: banner "${banner}"`);
+  if (expectBanner) await page.screenshot({ path: join(OUT, "iphone13-old-prices.png") });
+  await ctx.close();
+}
+// markets closed: header says when the prices are from
+{
+  const ctx = await browser.newContext({ ...devices["iPhone 13"] });
+  const page = await ctx.newPage();
+  await page.clock.setFixedTime(new Date("2026-11-14T15:00:00Z"));   // Saturday
+  await routeSite(page, { as_of: "2026-11-13T21:16:00Z", last_success: "2026-11-13T21:16:00Z",
+    markets: { XNYS: false, XTSE: false }, ok: true, message: "",
+    prices_as_of: { XNYS: "2026-11-13T21:00:00+00:00", XTSE: "2026-11-13T21:00:00+00:00" } });
+  await page.goto("http://site.local/index.html");
+  await page.waitForSelector(".card");
+  const txt = await page.textContent("#asof");
+  check(txt.includes("Markets closed") && txt.includes("Fri 4:00 PM ET"), `closed header: "${txt}"`);
+  check(await page.$eval("#banner", (e) => e.hidden), "no banner on a weekend");
+  await ctx.close();
+}
 // stale banner
 {
   const ctx = await browser.newContext({ ...devices["iPhone 13"] });
@@ -123,7 +175,7 @@ for (const [label, dev] of [["iphone13", devices["iPhone 13"]], ["pixel7", devic
   await routeSite(page, { as_of: iso(now), last_success: iso(now - 2 * 3600e3), markets: { XNYS: true, XTSE: false }, ok: false, message: "x" });
   await page.goto("http://site.local/index.html");
   await page.waitForSelector("#banner:not([hidden])");
-  check((await page.textContent("#banner")).includes("stale"), "stale banner shown when last scan > 60 min old");
+  check((await page.textContent("#banner")).includes("didn't complete"), "failed-update banner shown when the latest scan failed");
   await page.screenshot({ path: join(OUT, "iphone13-stale.png") });
   await ctx.close();
 }
@@ -136,7 +188,7 @@ for (const [label, dev] of [["iphone13", devices["iPhone 13"]], ["pixel7", devic
     markets: { XNYS: false, XTSE: false }, ok: true, message: "" });
   await page.goto("http://site.local/index.html");
   await page.waitForSelector("#banner:not([hidden])");
-  check((await page.textContent("#banner")).includes("stale"), "stale banner when updates stopped during market hours");
+  check((await page.textContent("#banner")).includes("days old"), "red banner says how old the prices are when updates stopped");
   if (!REAL) {
     await page.selectOption("#f-cap", { label: "≥ $1B" });
     check((await page.$eval("#f-cap", (e) => e.selectedIndex)) === 1, "market-cap chip keeps showing the chosen value");
