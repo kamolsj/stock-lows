@@ -167,7 +167,16 @@ def run_fundamentals(state: Path, now: datetime, info_fetcher=yahoo.fetch_info,
 
 
 # ---------------------------------------------------------------- intraday
-def run_intraday(state: Path, out: Path, now: datetime, downloader=yahoo.download_daily) -> bool:
+def _price_times(fetcher) -> dict[str, str | None]:
+    try:
+        return {ex: (fetcher() or {}).get(ex) for ex in EXCHANGES}
+    except Exception as e:
+        log.warning("price time lookup failed: %s", e)
+        return {ex: None for ex in EXCHANGES}
+
+
+def run_intraday(state: Path, out: Path, now: datetime, downloader=yahoo.download_daily,
+                 price_time_fetcher=None) -> bool:
     state, out = Path(state), Path(out)
     markets = {ex: is_open(ex, now) for ex in EXCHANGES}
     sessions = {ex: session_date(ex, now) for ex in EXCHANGES}
@@ -195,6 +204,7 @@ def run_intraday(state: Path, out: Path, now: datetime, downloader=yahoo.downloa
     except Exception as e:
         write_status(out, now, markets, ok=False, message=f"price download failed: {e}")
         return False
+    prices_as_of = _price_times(price_time_fetcher or yahoo.fetch_price_times)
     quotes, expected = select_today(bars, universe, sessions, stats_built=built)
     avg_vol = stats_doc.get("avg_volume", {})
     lists = {p: build_lists(p, universe, stats, quotes, fundamentals, avg_vol) for p in PERIODS}
@@ -205,8 +215,9 @@ def run_intraday(state: Path, out: Path, now: datetime, downloader=yahoo.downloa
         return False
 
     for p, lst in lists.items():
-        write_json(out / f"lows-{p}.json", {"period": p, "as_of": now.isoformat(), **lst})
-    write_status(out, now, markets, ok=True, message="")
+        write_json(out / f"lows-{p}.json", {"period": p, "as_of": now.isoformat(),
+                                                "prices_as_of": prices_as_of, **lst})
+    write_status(out, now, markets, ok=True, message="", prices_as_of=prices_as_of)
     log.info("intraday: %d quotes; %s", len(quotes),
              {p: (len(v["new_low"]), len(v["near_low"])) for p, v in lists.items()})
     return True

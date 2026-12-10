@@ -128,7 +128,8 @@ def write_json(path: Path, obj) -> None:
     os.replace(tmp, path)
 
 
-def write_status(out: Path, now: datetime, markets: dict[str, bool], ok: bool, message: str) -> dict:
+def write_status(out: Path, now: datetime, markets: dict[str, bool], ok: bool, message: str,
+                 prices_as_of: dict[str, str | None] | None = None) -> dict:
     path = Path(out) / "status.json"
     prev = {}
     if path.exists():
@@ -137,6 +138,7 @@ def write_status(out: Path, now: datetime, markets: dict[str, bool], ok: bool, m
         except json.JSONDecodeError:
             prev = {}
     st = {"as_of": now.isoformat(), "last_success": now.isoformat() if ok else prev.get("last_success"),
-          "markets": markets, "ok": ok, "message": message}
+          "markets": markets, "ok": ok, "message": message,
+          "prices_as_of": prices_as_of if prices_as_of is not None else prev.get("prices_as_of")}
     write_json(path, st)
     return st

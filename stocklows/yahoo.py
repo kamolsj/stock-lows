@@ -108,6 +108,35 @@ def _download_once(symbols: list[str], start: date | None, period: str | None) -
     return out
 
 
+PRICE_REFS = {"XNYS": "SPY", "XTSE": "XIU.TO"}   # liquid funds that trade every minute
+
+
+def _minute_bars(symbols: list[str]) -> dict[str, pd.DataFrame]:
+    import yfinance as yf
+    raw = _retry(lambda: yf.download(symbols, period="1d", interval="1m", group_by="ticker",
+                                     progress=False, auto_adjust=False), "minute bars")
+    out = {}
+    for sym in symbols:
+        if raw is not None and isinstance(raw.columns, pd.MultiIndex) and sym in raw.columns.levels[0]:
+            out[sym] = raw[sym]
+    return out
+
+
+def fetch_price_times() -> dict[str, str | None]:
+    """When the prices are from, per exchange: the end of the last 1-minute bar (UTC ISO)."""
+    bars = _minute_bars(list(PRICE_REFS.values()))
+    got: dict[str, str | None] = {}
+    for ex, sym in PRICE_REFS.items():
+        df = bars.get(sym)
+        df = df.dropna(subset=["Close"]) if df is not None and "Close" in df else None
+        if df is None or df.empty:
+            got[ex] = None
+            continue
+        end = df.index[-1] + pd.Timedelta(minutes=1)
+        got[ex] = end.tz_convert("UTC").isoformat()
+    return got
+
+
 def fetch_info(symbol: str) -> dict:
     import yfinance as yf
     return _retry(lambda: yf.Ticker(symbol).info or {}, f"info {symbol}")

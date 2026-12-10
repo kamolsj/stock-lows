@@ -119,3 +119,29 @@ def test_universe_refuses_big_shrink(tmp_path):
     with pytest.raises(RuntimeError, match="shrank"):
         cli.run_universe(state, us_fetch=lambda: US[:5], tsx_fetch=lambda: TSX, info_fetcher=fake_info)
     assert len(json.loads((state / "universe_raw.json").read_text())) == 9
+
+
+def _setup(tmp_path):
+    state, out = tmp_path / "state", tmp_path / "out"
+    cli.run_universe(state, us_fetch=lambda: US, tsx_fetch=lambda: TSX, info_fetcher=fake_info)
+    cli.run_nightly(state, out, MON, downloader=fake_download)
+    return state, out
+
+
+def test_intraday_records_price_times(tmp_path):
+    state, out = _setup(tmp_path)
+    t = "2026-11-16T15:45:00+00:00"   # 10:45 AM ET
+    assert cli.run_intraday(state, out, NOW, downloader=fake_download,
+                            price_time_fetcher=lambda: {"XNYS": t, "XTSE": t})
+    assert json.loads((out / "status.json").read_text())["prices_as_of"] == {"XNYS": t, "XTSE": t}
+    assert json.loads((out / "lows-1Y.json").read_text())["prices_as_of"] == {"XNYS": t, "XTSE": t}
+
+
+def test_price_time_failure_falls_back(tmp_path):
+    state, out = _setup(tmp_path)
+
+    def boom():
+        raise RuntimeError("yahoo down")
+    assert cli.run_intraday(state, out, NOW, downloader=fake_download, price_time_fetcher=boom)
+    st = json.loads((out / "status.json").read_text())
+    assert st["ok"] is True and st["prices_as_of"] == {"XNYS": None, "XTSE": None}
