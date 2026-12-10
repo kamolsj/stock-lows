@@ -223,6 +223,21 @@ def run_intraday(state: Path, out: Path, now: datetime, downloader=yahoo.downloa
     return True
 
 
+def cmd_day(state: Path, out: Path, publish_cmd: str) -> str:
+    import subprocess
+    import time
+
+    from . import dayloop
+
+    def publish():
+        if publish_cmd:
+            subprocess.run(publish_cmd, shell=True, check=True)
+
+    return dayloop.run_day(lambda: datetime.now(timezone.utc),
+                           lambda t: run_intraday(state, out, t), publish, time.sleep,
+                           status_path=Path(out) / "status.json")
+
+
 # ---------------------------------------------------------------- probe + main
 def cmd_probe(_args) -> int:
     ok = True
@@ -255,7 +270,8 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="stocklows")
     p.add_argument("--state", type=Path, default=Path("state"))
     p.add_argument("--out", type=Path, default=Path("out"))
-    p.add_argument("cmd", choices=["probe", "universe", "nightly", "fundamentals", "intraday"])
+    p.add_argument("cmd", choices=["probe", "universe", "nightly", "fundamentals", "intraday", "day"])
+    p.add_argument("--publish-cmd", default="", help="day: shell command run after every scan")
     a = p.parse_args(argv)
     now = datetime.now(timezone.utc)
     if a.cmd == "probe":
@@ -268,6 +284,9 @@ def main(argv: list[str] | None = None) -> int:
         run_fundamentals(a.state, now)
     elif a.cmd == "intraday":
         run_intraday(a.state, a.out, now)   # failures are reported in status.json; exit 0
+    elif a.cmd == "day":
+        res = cmd_day(a.state, a.out, a.publish_cmd)
+        print(f"RESULT={res}", flush=True)
     return 0
 
 
