@@ -11,7 +11,7 @@ import pandas as pd
 
 from .config import MAX_MISSING_FRAC
 from .lows import PeriodStat, classify, pct_from_low, pct_off_high
-from .marketcal import exchange_for_symbol
+from .marketcal import exchange_for_symbol, session_window
 from .sectors import sector_check
 from .universe import Stock
 
@@ -139,6 +139,7 @@ def write_status(out: Path, now: datetime, markets: dict[str, bool], ok: bool, m
             prev = {}
     st = {"as_of": now.isoformat(), "last_success": now.isoformat() if ok else prev.get("last_success"),
           "markets": markets, "ok": ok, "message": message,
-          "prices_as_of": prices_as_of if prices_as_of is not None else prev.get("prices_as_of")}
+          "prices_as_of": prices_as_of if prices_as_of is not None else prev.get("prices_as_of"),
+          "session": session_window(now)}   # lets the page tell a holiday or early close from a stall
     write_json(path, st)
     return st

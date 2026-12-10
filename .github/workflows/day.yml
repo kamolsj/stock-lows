@@ -49,11 +49,16 @@ jobs:
 
       - name: Scan every 15 minutes until the close
         id: loop
+        shell: bash   # = -eo pipefail, so a crash isn't hidden by tee
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          python -m stocklows --state state --out pages/data day \
-            --publish-cmd "bash tools/publish_pages.sh pages" | tee loop.log
+          # The loop writes only its lists + status (in out/); each publish lays them on top of
+          # whatever gh-pages holds by then, so a late nightly's charts are never overwritten.
+          mkdir -p out
+          cp pages/data/status.json pages/data/lows-*.json out/ 2>/dev/null || true
+          python -m stocklows --state state --out out day \
+            --publish-cmd "bash tools/publish_pages.sh pages out" | tee loop.log
           echo "result=$(grep '^RESULT=' loop.log | tail -1 | cut -d= -f2)" >> "$GITHUB_OUTPUT"
 
       - name: Hand off to a fresh run (job time limit)

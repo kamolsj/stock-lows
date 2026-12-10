@@ -153,6 +153,23 @@ for (const [mins, expectWarn, expectBanner] of [[45, true, false], [135, false, 
   if (expectBanner) await page.screenshot({ path: join(OUT, "iphone13-old-prices.png") });
   await ctx.close();
 }
+// weekday holiday (Christmas, 11:00 ET) and early close (Dec 24, 14:30 ET): closed, no false alarm
+for (const [label, at, session, prices] of [
+  ["holiday", "2026-12-25T16:00:00Z", null, "2026-12-24T18:00:00+00:00"],
+  ["early close", "2026-12-24T19:30:00Z", { date: "2026-12-24", open: "2026-12-24T14:30:00+00:00", close: "2026-12-24T18:00:00+00:00" },
+    "2026-12-24T18:00:00+00:00"]]) {
+  const ctx = await browser.newContext({ ...devices["iPhone 13"] });
+  const page = await ctx.newPage();
+  await page.clock.setFixedTime(new Date(at));
+  await routeSite(page, { as_of: iso(Date.parse(at) - 3 * 3600e3), last_success: iso(Date.parse(at) - 3 * 3600e3),
+    markets: { XNYS: false, XTSE: false }, ok: true, message: label === "holiday" ? "Markets closed" : "", session,
+    prices_as_of: { XNYS: prices, XTSE: prices } });
+  await page.goto("http://site.local/index.html");
+  await page.waitForSelector(".card");
+  const txt = await page.textContent("#asof");
+  check(await page.$eval("#banner", (e) => e.hidden) && txt.startsWith("Markets closed"), `${label}: closed, no red banner ("${txt}")`);
+  await ctx.close();
+}
 // markets closed: header says when the prices are from
 {
   const ctx = await browser.newContext({ ...devices["iPhone 13"] });

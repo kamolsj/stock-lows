@@ -107,14 +107,23 @@
     return out.slice().sort(by);
   }
 
-  // Regular trading hours in New York (holidays aside): computed in the browser so a stopped
-  // updater can't hide behind its own last "markets closed" status.
+  // Is it trading time right now? Judged in the browser so a stopped updater can't hide behind
+  // its own last "markets closed" status. The scanner sends today's real hours (holidays, early
+  // closes) in status.session; if the status isn't from today, assume regular weekday hours.
+  // Freshness is judged from 30 min after the open: the first scan (open + 15 min) needs a few
+  // minutes to publish.
   function marketHoursNow() {
+    const now = Date.now();
+    const ses = state.status?.session;
+    const statusToday = state.status?.as_of && etDay(Date.parse(state.status.as_of)) === etDay(now);
+    if (statusToday && ses === null) return false;                  // holiday
+    if (ses && ses.date && etDay(Date.parse(ses.open)) === etDay(now)) {
+      return now >= Date.parse(ses.open) + 30 * 60e3 && now <= Date.parse(ses.close) + 15 * 60e3;
+    }
     const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", {
       timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "numeric", hourCycle: "h23",
-    }).formatToParts(new Date()).map((p) => [p.type, p.value]));
+    }).formatToParts(new Date(now)).map((p) => [p.type, p.value]));
     const mins = Number(parts.hour) * 60 + Number(parts.minute);
-    // The first scan lands a little after 9:45, so only judge freshness from 10:00.
     return !["Sat", "Sun"].includes(parts.weekday) && mins >= 10 * 60 && mins <= 16 * 60 + 15;
   }
 

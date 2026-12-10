@@ -145,3 +145,15 @@ def test_price_time_failure_falls_back(tmp_path):
     assert cli.run_intraday(state, out, NOW, downloader=fake_download, price_time_fetcher=boom)
     st = json.loads((out / "status.json").read_text())
     assert st["ok"] is True and st["prices_as_of"] == {"XNYS": None, "XTSE": None}
+
+
+def test_price_time_read_before_the_slow_download(tmp_path):
+    state, out = _setup(tmp_path)
+    order = []
+
+    def dl(symbols, start=None, period=None):
+        order.append("download")
+        return fake_download(symbols, start=start, period=period)
+    cli.run_intraday(state, out, NOW, downloader=dl,
+                     price_time_fetcher=lambda: order.append("price_time") or {"XNYS": None, "XTSE": None})
+    assert order[0] == "price_time"

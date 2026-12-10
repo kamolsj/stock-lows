@@ -136,3 +136,19 @@ def test_missing_avg_volume_is_null():
     quotes, _ = select_today({"AAA": b}, uni, {"XNYS": MON, "XTSE": MON})
     r = build_lists("1Y", uni, {"AAA": {"1Y": stat()}}, quotes, {})["new_low"][0]
     assert r["avg_volume"] is None and r["volume"] is None
+
+
+def test_status_carries_todays_session(tmp_path):
+    from zoneinfo import ZoneInfo
+    st = write_status(tmp_path, datetime(2026, 12, 24, 15, 0, tzinfo=timezone.utc), {"XNYS": True, "XTSE": True},
+                      ok=True, message="")
+    s = st["session"]
+    assert s["date"] == "2026-12-24"
+    assert datetime.fromisoformat(s["open"]).astimezone(ZoneInfo("America/New_York")).strftime("%H:%M") == "09:30"
+    assert datetime.fromisoformat(s["close"]).astimezone(ZoneInfo("America/New_York")).strftime("%H:%M") == "13:00"
+
+
+def test_status_session_null_on_holiday(tmp_path):
+    st = write_status(tmp_path, datetime(2026, 12, 25, 15, 0, tzinfo=timezone.utc), {"XNYS": False, "XTSE": False},
+                      ok=True, message="Markets closed")
+    assert st["session"] is None and json.loads((tmp_path / "status.json").read_text())["session"] is None

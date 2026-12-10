@@ -199,12 +199,12 @@ def run_intraday(state: Path, out: Path, now: datetime, downloader=yahoo.downloa
     stats = {sym: {p: PeriodStat.from_dict(v) for p, v in per.items()} for sym, per in raw_stats.items()}
     fundamentals = _read(state / "fundamentals.json", {})
 
+    prices_as_of = _price_times(price_time_fetcher or yahoo.fetch_price_times)   # before the slow download
     try:
         bars = downloader([s.symbol for s in universe], period="5d")
     except Exception as e:
         write_status(out, now, markets, ok=False, message=f"price download failed: {e}")
         return False
-    prices_as_of = _price_times(price_time_fetcher or yahoo.fetch_price_times)
     quotes, expected = select_today(bars, universe, sessions, stats_built=built)
     avg_vol = stats_doc.get("avg_volume", {})
     lists = {p: build_lists(p, universe, stats, quotes, fundamentals, avg_vol) for p in PERIODS}
@@ -231,7 +231,7 @@ def cmd_day(state: Path, out: Path, publish_cmd: str) -> str:
 
     def publish():
         if publish_cmd:
-            subprocess.run(publish_cmd, shell=True, check=True)
+            subprocess.run(publish_cmd, shell=True, check=True, timeout=300)   # a hung push mustn't stall the day
 
     return dayloop.run_day(lambda: datetime.now(timezone.utc),
                            lambda t: run_intraday(state, out, t), publish, time.sleep,

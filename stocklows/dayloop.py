@@ -57,12 +57,9 @@ def run_day(now_fn: Callable[[], datetime], scan: Callable[[datetime], bool],
     start = now_fn()
     day = start.astimezone(ET).date()
     bounds = _bounds(day)
-    if not bounds:
-        log.info("no session on %s", day)
-        return "no_session"
-    first = min(o for o, _ in bounds) + SETTLE
-    last_close = max(c for _, c in bounds)
-    end = last_close + SETTLE
+    first = min(o for o, _ in bounds) + SETTLE if bounds else None
+    last_close = max(c for _, c in bounds) if bounds else None
+    end = last_close + SETTLE if bounds else None
 
     def once() -> None:
         t = now_fn()
@@ -75,6 +72,11 @@ def run_day(now_fn: Callable[[], datetime], scan: Callable[[datetime], bool],
             publish()
         except Exception:
             log.exception("publish failed; trying again next quarter hour")
+
+    if not bounds:
+        log.info("no session on %s; publishing a 'markets closed' status once", day)
+        once()
+        return "no_session"
 
     if start >= end:
         if _done_today(status_path, last_close):

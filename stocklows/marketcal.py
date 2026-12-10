@@ -34,6 +34,21 @@ def session_date(exchange: str, at: datetime) -> date | None:
     return local_day if ts >= cal.session_open(label) else None
 
 
+def session_window(at: datetime) -> dict | None:
+    """Today's (New York date of ``at``) trading window across NYSE and TSX, or None if both are closed."""
+    day = _ts(at).tz_convert("America/New_York").date()
+    label = pd.Timestamp(day)
+    opens, closes = [], []
+    for ex in ("XNYS", "XTSE"):
+        cal = _cal(ex)
+        if cal.is_session(label):
+            opens.append(cal.session_open(label))
+            closes.append(cal.session_close(label))
+    if not opens:
+        return None
+    return {"date": day.isoformat(), "open": min(opens).isoformat(), "close": max(closes).isoformat()}
+
+
 def previous_session(exchange: str, d: date) -> date:
     return _cal(exchange).previous_session(pd.Timestamp(d)).date()
 
